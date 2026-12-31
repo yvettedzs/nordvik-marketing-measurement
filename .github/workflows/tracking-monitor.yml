@@ -1,0 +1,82 @@
+# Nordvik tracking monitor. ALL DATA IS SIMULATED. What it does and its limits: monitor/README.md
+name: Tracking monitor (simulated data)
+
+on:
+  schedule:
+    - cron: "17 6 * * *"               # 06:17, not on the hour, when GitHub is busiest
+      timezone: "Europe/Budapest"
+  workflow_dispatch:                   # the "Run workflow" button
+    inputs:
+      run:
+        description: "Daily run, or a live demo with one planted fault"
+        type: choice
+        default: daily
+        options:
+          - daily
+          - missing_events
+          - missing_all_markets
+          - sudden_drop
+          - slow_drop_small_market
+          - duplicate_transactions
+          - broken_utm
+  issues:
+    types: [labeled]                   # human approval
+
+permissions:
+  contents: write                      # save the log to the monitor-log branch
+  issues: write                        # open, comment on and close issues
+
+concurrency:                           # one run at a time, so two runs never write the log together
+  group: tracking-monitor
+  queue: max
+
+jobs:
+  monitor:
+    # A label starts the job only if it is "approved" and the repository owner added it. monitor/run.py checks this again.
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.label.name == 'approved' && github.event.sender.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LOG_DIR: ${{ github.workspace }}/../monitor-log
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - run: pip install -r monitor/requirements.txt
+
+      - name: Open the monitor-log branch (created on the first run)
+        run: |
+          if git ls-remote --exit-code --heads origin monitor-log; then
+            git fetch --depth 1 origin monitor-log
+            git worktree add -B monitor-log "$LOG_DIR" FETCH_HEAD
+          else
+            git worktree add --orphan -b monitor-log "$LOG_DIR"
+          fi
+
+      - name: Run the monitor
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          CHOICE: ${{ inputs.run || 'daily' }}
+        run: |
+          if [ "$EVENT" = "issues" ]; then
+            python -m monitor.run approve --state-dir "$LOG_DIR"
+          elif [ "$CHOICE" = "daily" ]; then
+            python -m monitor.run daily --state-dir "$LOG_DIR"
+          else
+            python -m monitor.run demo --fault "$CHOICE" --state-dir "$LOG_DIR"
+          fi
+
+      - name: Save the log
+        if: ${{ !cancelled() }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$LOG_DIR" add -A
+          git -C "$LOG_DIR" diff --cached --quiet || git -C "$LOG_DIR" commit -m "Monitor log (simulated data)"
+          git push origin monitor-log
