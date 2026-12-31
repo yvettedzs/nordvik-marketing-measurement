@@ -89,6 +89,12 @@ Two events are built into the data: a **spring discount on outdoor furniture** (
 | `platform_reported_revenue_eur` | What the ad platform claims, by **click week** (blank for SEO and Direct_Other) |
 | `data_origin` | Always `simulated` here |
 
-## 10. Out of scope
+## 10. Daily event feed (`monitor/`)
+
+The tracking monitor simulates daily events from the assumptions above: about 32,000 orders a year, the market shares in section 2, purchases at 1% and quote requests at 3% of sessions. Consent loss (section 2) applies to `view_item`, `add_to_cart` and `begin_checkout`; purchases and quote requests are always recorded. The monthly pattern is taken from the weekly dataset, without growth.
+
+**Assumed for the monitor only:** 60 `view_item`, 5 `add_to_cart` and 2 `begin_checkout` events per purchase, a mild weekday pattern (0.95 to 1.07) and 5% daily noise on top of random counts.
+
+## 11. Out of scope
 
 Live ad accounts, real customer data, creative-level analysis, and the full 14-market footprint.

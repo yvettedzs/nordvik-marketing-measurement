@@ -1,0 +1,4 @@
+# Pinned: the feed is rebuilt from a seed, so a new numpy version could change the simulated numbers.
+numpy==2.6.0
+pandas==3.1.2
+duckdb==2.0.1

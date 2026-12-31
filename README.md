@@ -35,6 +35,7 @@ A portfolio project on a **fictional premium D2C outdoor-living brand ("Nordvik 
 | `sql/` | Four data-quality SQL checks on the weekly dataset (DuckDB), also callable through the MCP server |
 | `mcp_server/` | Read-only MCP server so Claude answers with the agreed metric definitions and data (6 tools, tested in `tests/`) |
 | `mcp_app/` | Nordvik steering hub: a role-based dashboard that opens inside Claude as an MCP app (5 views, 3 roles, audit log), built on the `mcp_server` tools and tested in `mcp_app/tests` |  
+| `monitor/` | Scheduled tracking monitor on a simulated daily event feed: SQL checks, one GitHub issue per problem, fixes only after human approval, and a scored log (tested in `tests/test_monitor.py`) |
 | `docs/demo/` | Interactive demo of the steering hub for GitHub Pages: the real dashboard answering from recorded API responses (rebuilt with `mcp_app/demo/record_responses.py`) |  
 
 ## How to reproduce
@@ -50,6 +51,16 @@ python analysis/04_conversion_lag_cohorts.py   # conversion-lag cohorts and payb
 python -m pytest tests                    # all tests (add -m "not slow" to skip the slow ones)
 ```
 Run all commands from the repository root.
+
+## Tracking monitor (simulated data)
+
+Every morning a GitHub Actions workflow builds one day of **simulated** shop events with occasional planted faults and checks them with DuckDB SQL: missing events, sudden drops, duplicate transactions and broken UTMs. Each problem gets one GitHub issue with evidence and a suggested fix. **The fix is applied only after I add the label `approved`.** Every run is scored against the planted faults, which the checks cannot see.
+
+In a 365-day backtest it caught 91 of 109 planted faults, with 24 false alarms.
+
+**Limits:** the data and the faults are simulated, so the score does not predict results on real data. A flag is a prompt to investigate, not proof of a tracking error. Lost events cannot be recovered, only marked. Details: [`monitor/README.md`](monitor/README.md).
+
+**Credit:** the monitor was built with [Claude Code](https://claude.com/claude-code) from my brief, with a plan I approved before the build.
 
 ## Related
 
