@@ -1,5 +1,5 @@
 {
- "first_date": null,
+ "first_date": "2026-12-31",
  "records": {
   "1": {
    "fingerprint": "demo:utm:DE:meta|(empty)|spring_lookalike_de",
@@ -20,8 +20,29 @@
      "spring_lookalike_de"
     ]
    }
+  },
+  "2": {
+   "fingerprint": "duplicate:purchase:SE",
+   "status": "open",
+   "demo": null,
+   "last_seen": "2026-12-31",
+   "fix": {
+    "type": "remove_duplicates",
+    "transaction_ids": [
+     "T20261231-SE-0001"
+    ]
+   }
   }
  },
  "fixes": [],
- "detections": []
+ "detections": [
+  {
+   "date": "2026-12-31",
+   "fingerprint": "duplicate:purchase:SE",
+   "family": "duplicate",
+   "market": "SE",
+   "event": "purchase",
+   "utm": null
+  }
+ ]
 }
