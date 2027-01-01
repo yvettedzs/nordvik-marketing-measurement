@@ -1,2 +1,2 @@
 run_date,problems_flagged,issues_opened,faults_active,caught,missed,false_alarms,data_origin
-2026-12-31,1,1,2,1,0,0,simulated
+2026-12-31,0,0,2,0,1,0,simulated
