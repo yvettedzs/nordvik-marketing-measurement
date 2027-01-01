@@ -3,7 +3,7 @@
  "records": {
   "1": {
    "fingerprint": "demo:utm:DE:meta|(empty)|spring_lookalike_de",
-   "status": "open",
+   "status": "fixed",
    "demo": "broken_utm",
    "last_seen": "2026-12-31",
    "fix": {
