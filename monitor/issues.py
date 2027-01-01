@@ -7,12 +7,14 @@ for an open one with the same fingerprint.
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 
 from monitor.fixes import describe_fix, suggest_fix
 
 LABEL, APPROVED, FIXED, DEMO = "tracking-monitor", "approved", "fixed", "demo"
+TRIES = 3      # attempts to open an issue when GitHub has a server error
 LABELS = {LABEL: ("1d76db", "Opened by the simulated tracking monitor"),
           APPROVED: ("0e8a16", "Owner approves the suggested fix"),
           FIXED: ("5319e7", "The approved fix was applied"),
@@ -73,7 +75,18 @@ class GitHub:
         return events[-1]["actor"]["login"] if events else None
 
     def create(self, title, body, labels):
-        return self._call("POST", "/issues", {"title": title, "body": body, "labels": labels})["number"]
+        """Open an issue. After a GitHub server error (5xx), wait and try again, up to 3 tries in all."""
+        for attempt in range(1, TRIES + 1):
+            try:
+                return self._call("POST", "/issues", {"title": title, "body": body, "labels": labels})["number"]
+            except urllib.error.HTTPError as error:
+                if error.code < 500 or attempt == TRIES:      # our mistake, or GitHub is really down: stop
+                    raise
+            time.sleep(5 * attempt)
+            # GitHub may have created the issue before it failed. Look first, so a retry cannot duplicate it.
+            for issue in self.monitor_issues():
+                if issue["state"] == "open" and fingerprint_in(issue["body"]) == fingerprint_in(body):
+                    return issue["number"]
 
     def comment(self, number, text):
         self._call("POST", f"/issues/{number}/comments", {"body": text})
