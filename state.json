@@ -1,6 +1,27 @@
 {
  "first_date": null,
- "records": {},
+ "records": {
+  "1": {
+   "fingerprint": "demo:utm:DE:meta|(empty)|spring_lookalike_de",
+   "status": "open",
+   "demo": "broken_utm",
+   "last_seen": "2026-12-31",
+   "fix": {
+    "type": "map_utm",
+    "market": "DE",
+    "old": [
+     "meta",
+     null,
+     "spring_lookalike_de"
+    ],
+    "new": [
+     "meta",
+     "paid_social",
+     "spring_lookalike_de"
+    ]
+   }
+  }
+ },
  "fixes": [],
  "detections": []
 }
