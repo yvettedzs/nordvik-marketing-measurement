@@ -1,4 +1,5 @@
 """Tests for the tracking monitor (monitor/). GitHub is replaced by an in-memory stand-in: nothing is sent anywhere."""
+import urllib.error
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 from monitor import feed, run, score
 from monitor.checks import run_checks, write_feed
 from monitor.fixes import corrected_utm, suggest_fix
-from monitor.issues import DryRun, body_for, fingerprint_in
+from monitor.issues import DryRun, GitHub, body_for, fingerprint_in
 
 DAY = date(2026, 5, 13)
 OWNER = "owner"
@@ -134,6 +135,38 @@ def test_rejected_problem_stays_quiet_then_returns(github, store, tmp_path):
     assert run.report_problems(problems, github, store) == []
     github.issues[1]["closed_at"] = "2020-01-01T00:00:00Z"
     assert run.report_problems(problems, github, store) == [2]
+
+
+@pytest.mark.parametrize("errors, created_anyway, tries, outcome", [
+    ([500], False, 2, "opened"),                # a short error: the second try works
+    ([500], True, 1, "opened"),                 # GitHub created it despite the error: no second issue
+    ([500, 502, 503], False, 3, "error"),       # GitHub is really down: stop after 3 tries
+    ([403], False, 1, "error"),                 # not a server error: trying again would not help
+])
+def test_retry_after_a_github_error_never_duplicates(monkeypatch, errors, created_anyway, tries, outcome):
+    issues, posts, errors = [], [], list(errors)
+
+    def fake_call(self, method, path, body=None):
+        if method == "GET":
+            return issues
+        posts.append(path)
+        code = errors.pop(0) if errors else None
+        if code is None or created_anyway:
+            issues.append({"number": 7, "body": body["body"], "state": "open", "closed_at": None, "labels": []})
+        if code:
+            raise urllib.error.HTTPError(path, code, "error", None, None)
+        return issues[-1]
+
+    monkeypatch.setattr(GitHub, "_call", fake_call)
+    monkeypatch.setattr("monitor.issues.time.sleep", lambda seconds: None)
+    body = "<!-- monitor-fingerprint: demo:utm:DE -->"
+    if outcome == "error":
+        with pytest.raises(urllib.error.HTTPError):
+            GitHub("owner/repo", "token").create("title", body, [])
+    else:
+        assert GitHub("owner/repo", "token").create("title", body, []) == 7
+        assert len(issues) == 1
+    assert len(posts) == tries
 
 
 # ---------------------------------------------------------------- approval
