@@ -23,7 +23,7 @@
   },
   "2": {
    "fingerprint": "duplicate:purchase:SE",
-   "status": "open",
+   "status": "fixed",
    "demo": null,
    "last_seen": "2026-12-31",
    "fix": {
@@ -34,7 +34,14 @@
    }
   }
  },
- "fixes": [],
+ "fixes": [
+  {
+   "type": "remove_duplicates",
+   "transaction_ids": [
+    "T20261231-SE-0001"
+   ]
+  }
+ ],
  "detections": [
   {
    "date": "2026-12-31",
