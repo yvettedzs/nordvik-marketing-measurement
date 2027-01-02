@@ -32,6 +32,19 @@
      "T20261231-SE-0001"
     ]
    }
+  },
+  "3": {
+   "fingerprint": "volume:add_to_cart:AT",
+   "status": "open",
+   "demo": null,
+   "last_seen": "2027-01-01",
+   "fix": {
+    "type": "mark_outage",
+    "market": "AT",
+    "event": "add_to_cart",
+    "start": "2026-12-26",
+    "end": "2027-01-01"
+   }
   }
  },
  "fixes": [
@@ -42,5 +55,14 @@
    ]
   }
  ],
- "detections": []
+ "detections": [
+  {
+   "date": "2027-01-01",
+   "fingerprint": "volume:add_to_cart:AT",
+   "family": "volume",
+   "market": "AT",
+   "event": "add_to_cart",
+   "utm": null
+  }
+ ]
 }
