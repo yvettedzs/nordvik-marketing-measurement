@@ -230,6 +230,68 @@ def test_daily_log_has_one_row_per_day(github, store):
     assert run.Store(store.folder).state == store.state             # the memory survives a restart
 
 
+def duplicate_day():
+    """A day in the schedule with a duplicate fault, and that fault."""
+    return next(f for f in feed.faults_between(date(2026, 3, 1), date(2026, 8, 1)) if f.kind == "duplicate")
+
+
+def approve_all(github):
+    for number, issue in github.issues.items():
+        if issue["state"] == "open":
+            issue["labels"].append("approved")
+            github.approvers[number] = OWNER
+
+
+@pytest.mark.parametrize("forget_detections", [False, True])
+def test_late_rerun_after_a_fix_keeps_the_fault_as_caught(github, store, forget_detections):
+    """Happened on 1 January 2027: a run 8 hours late re-checked a day that was already fixed and logged a miss."""
+    fault = duplicate_day()
+    run.run_daily(fault.start, github, store, OWNER)
+    before = store.rows("run_log.csv")
+    assert before[0]["caught"] == "1"
+    approve_all(github)
+    run.apply_approvals(github, store, OWNER)
+    if forget_detections:                                           # the state the old version left behind
+        store.state["detections"] = []
+    run.run_daily(fault.start, github, store, OWNER)
+    assert store.rows("run_log.csv") == before
+    assert [r["result"] for r in store.rows("scored_faults.csv") if r["fault_id"] == fault.fault_id] == ["caught"]
+
+
+def test_log_written_by_the_old_version_is_corrected(github, store):
+    fault = duplicate_day()
+    run.run_daily(fault.start, github, store, OWNER)
+    approve_all(github)
+    run.apply_approvals(github, store, OWNER)
+    store.state["detections"] = []
+    for record in store.state["records"].values():
+        del record["opened_for"]
+    old_columns = [c for c in run.LOG_COLUMNS if c not in ("checked_at", "trigger")]
+    row = {k: v for k, v in store.rows("run_log.csv")[0].items() if k in old_columns}
+    next_day = fault.start + timedelta(days=1)                      # the old version logged one more day after the error
+    store.write_rows("run_log.csv", [row | {"problems_flagged": 0, "issues_opened": 0, "caught": 0, "missed": 1},
+                                     row | {"run_date": str(next_day)}], old_columns)
+    assert run.days_to_check(store, next_day) == [fault.start, next_day]
+    for day in run.days_to_check(store, next_day):
+        run.run_daily(day, github, store, OWNER)
+    first = store.rows("run_log.csv")[0]
+    assert (first["caught"], first["missed"], first["checked_at"]) == ("1", "0", "not recorded")
+    assert int(first["problems_flagged"]) >= 1 and int(first["issues_opened"]) >= 1
+    assert run.days_to_check(store, next_day) == [next_day]         # corrected once, not on every run
+
+
+def test_missed_days_are_caught_up(github, store):
+    first = date(2026, 6, 1)
+    assert run.days_to_check(store, first) == [first]               # nothing logged yet
+    run.run_daily(first, github, store, OWNER)
+    days = run.days_to_check(store, first + timedelta(days=3))
+    assert days == [first + timedelta(days=i) for i in range(4)]    # starts at the last logged day
+    for day in days:
+        run.run_daily(day, github, store, OWNER)
+    assert len(store.rows("run_log.csv")) == 4
+    assert len(run.days_to_check(store, first + timedelta(days=60))) == run.CATCH_UP_DAYS
+
+
 # ---------------------------------------------------------------- workflow
 def test_workflow_settings():
     text = (MONITOR.parent / ".github" / "workflows" / "tracking-monitor.yml").read_text(encoding="utf-8")

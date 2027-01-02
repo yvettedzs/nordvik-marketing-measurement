@@ -25,7 +25,8 @@ from monitor.issues import APPROVED, DEMO, FIXED, LABEL, DryRun, GitHub, body_fo
 
 QUIET_DAYS = 7         # a rejected problem stays quiet this long
 KEEP_DETECTIONS = 30   # days of flagged problems kept for scoring
-LOG_COLUMNS = ["run_date", "problems_flagged", "issues_opened", "faults_active", "caught", "missed", "false_alarms",
+CATCH_UP_DAYS = 7      # the most days one run checks, if earlier runs were late or skipped
+LOG_COLUMNS = ["run_date", "checked_at", "trigger", "problems_flagged", "issues_opened", "faults_active", "caught", "missed", "false_alarms",
                "data_origin"]
 DEMO_COLUMNS = ["run_at_utc", "fault", "caught", "false_alarms", "data_origin"]
 
@@ -81,20 +82,20 @@ def report_problems(problems, github, store, demo=None):
         if still_open:
             number = str(still_open[0]["number"])
             record = records.setdefault(number, {"fingerprint": key, "status": "open", "demo": demo,
-                                                 "last_seen": None, "fix": None})
-            if record["last_seen"] != p["date"]:
+                                                 "opened_for": None, "last_seen": None, "fix": None})
+            if (record["last_seen"] or "") < p["date"]:
                 github.comment(int(number), f"Still seen on {p['date']}. (Simulated data.)")
             if fingerprint_in(still_open[0]["body"]) == key:
                 record["fix"] = merge_fix(record["fix"], suggest_fix(p))
-            record["last_seen"] = p["date"]
+            record["last_seen"] = max(record["last_seen"] or "", p["date"])
             continue
         quiet_from = (datetime.now(timezone.utc) - timedelta(days=QUIET_DAYS)).isoformat()
         if not demo and any(fingerprint == key and i["state"] == "closed" and FIXED not in i["labels"]
                             and (i["closed_at"] or "") > quiet_from for fingerprint, i in existing):
             continue
         number = github.create(title_for(p), body_for(p, key), [LABEL, DEMO] if demo else [LABEL])
-        records[str(number)] = {"fingerprint": key, "status": "open", "demo": demo, "last_seen": p["date"],
-                                "fix": suggest_fix(p)}
+        records[str(number)] = {"fingerprint": key, "status": "open", "demo": demo, "opened_for": p["date"],
+                                "last_seen": p["date"], "fix": suggest_fix(p)}
         opened.append(number)
     return opened
 
@@ -140,6 +141,31 @@ def apply_approvals(github, store, owner):
     return applied
 
 
+def days_to_check(store, run_date):
+    """From the last day in the log up to the run date, so a late or skipped run leaves no gap.
+    Days logged by the first version of the monitor (no check time) are checked again once."""
+    log = store.rows("run_log.csv")
+    last = max((r["run_date"] for r in log), default=run_date.isoformat())
+    start = date.fromisoformat(min([last] + [r["run_date"] for r in log if not r.get("checked_at")]))
+    first = max(min(start, run_date), run_date - timedelta(days=CATCH_UP_DAYS - 1))
+    return [first + timedelta(days=i) for i in range((run_date - first).days + 1)]
+
+
+def flagged_earlier(state, day):
+    """Problems already flagged for this day. An approved fix hides a problem from a later run of the same day,
+    but it was still found, so it must stay in the score."""
+    found = {d["fingerprint"]: d for d in state["detections"] if d["date"] == day}
+    for record in state["records"].values():
+        if record["demo"] or record["last_seen"] != day or record["fingerprint"] in found:
+            continue
+        family, second, rest = record["fingerprint"].split(":", 2)
+        found[record["fingerprint"]] = {
+            "date": day, "fingerprint": record["fingerprint"], "family": family,
+            "market": second if family == "utm" else rest, "event": "*" if family == "utm" else second,
+            "utm": [None if v == "(empty)" else v for v in rest.split("|")] if family == "utm" else None}
+    return found
+
+
 def run_daily(run_date, github, store, owner):
     apply_approvals(github, store, owner)
     state, day = store.state, run_date.isoformat()
@@ -147,30 +173,42 @@ def run_daily(run_date, github, store, owner):
     with tempfile.TemporaryDirectory() as folder:
         feed_path, faults = prepare_day(run_date, folder)
         problems = run_checks(feed_path, run_date, state["fixes"])          # the checks never see `faults`
+    found = flagged_earlier(state, day)
     opened = report_problems(problems, github, store)
 
-    # Scoring starts here. A repeated run for the same date replaces the earlier result.
+    # Scoring starts here. Running the same day again can add to its result, but never take anything away.
+    found |= {p["fingerprint"]: {k: p.get(k) for k in ("date", "fingerprint", "family", "market", "event", "utm")}
+              for p in problems}
     keep_from = (run_date - timedelta(days=KEEP_DETECTIONS)).isoformat()
     earlier = [d for d in state["detections"] if keep_from <= d["date"] and d["date"] != day]
-    state["detections"] = earlier + [{k: p.get(k) for k in ("date", "fingerprint", "family", "market", "event", "utm")}
-                                     for p in problems]
+    state["detections"] = earlier + list(found.values())
     judged_before = [r for r in store.rows("scored_faults.csv") if r["judged_on"] != day]
     judged = score.judge_faults(faults, state["detections"], run_date, date.fromisoformat(state["first_date"]),
                                 {r["fault_id"] for r in judged_before}, state["fixes"])
-    alarms = score.false_alarms(problems, faults, earlier, run_date)
+    alarms = score.false_alarms(list(found.values()), faults, earlier, run_date)
     results = Counter(j["result"] for j in judged)
-    row = {"run_date": day, "problems_flagged": len(problems), "issues_opened": len(opened),
+    log = store.rows("run_log.csv")
+    previous = next((r for r in log if r["run_date"] == day), None)
+    if previous:                                   # keep the time and trigger of the first check of this day
+        checked_at, trigger = previous.get("checked_at") or "not recorded", previous.get("trigger") or "not recorded"
+    else:
+        checked_at = f"{datetime.now(ZoneInfo('Europe/Budapest')):%Y-%m-%d %H:%M}"
+        trigger = {"schedule": "schedule", "workflow_dispatch": "manual"}.get(os.environ.get("GITHUB_EVENT_NAME"), "local")
+    row = {"run_date": day, "checked_at": checked_at, "trigger": trigger, "problems_flagged": len(found),
+           "issues_opened": sum(not r["demo"] and r.get("opened_for", r["last_seen"]) == day
+                                for r in state["records"].values()),
            "faults_active": sum(f.active(run_date) for f in faults), "caught": results["caught"],
            "missed": results["missed"], "false_alarms": len(alarms), "data_origin": "simulated"}
-    log = sorted([r for r in store.rows("run_log.csv") if r["run_date"] != day] + [row], key=lambda r: r["run_date"])
+    log = sorted([r for r in log if r["run_date"] != day] + [row], key=lambda r: r["run_date"])
     store.write_rows("run_log.csv", log, LOG_COLUMNS)
     store.write_rows("scored_faults.csv", judged_before + judged,
                      ["judged_on", "fault_id", "kind", "market", "event", "start", "end", "severity", "result"])
     total = {k: sum(int(r[k]) for r in log) for k in ("caught", "missed", "false_alarms")}
     (store.folder / "README.md").write_text(
         "# Tracking monitor log\n\n> **All data is simulated.** Written by the monitor workflow on the `main` branch.\n\n"
-        f"{len(log)} daily runs, last one for {log[-1]['run_date']}: **{total['caught']} faults caught, {total['missed']} missed, "
-        f"{total['false_alarms']} false alarms.**\n\n- `run_log.csv`: one row per daily run\n- `scored_faults.csv`: every "
+        f"Days checked: {len(log)}. Last day: {log[-1]['run_date']}, checked at {log[-1].get('checked_at') or 'not recorded'} (Budapest time).\n\n"
+        f"**Faults caught: {total['caught']}. Missed: {total['missed']}. False alarms: {total['false_alarms']}.**\n\n"
+        "- `run_log.csv`: one row per day, with the time it was first checked\n- `scored_faults.csv`: every "
         "finished fault and its result\n- `demo_log.csv`: live demo runs, not part of the score\n- `state.json`: open problems "
         "and approved fixes\n", encoding="utf-8")
     store.save()
@@ -251,8 +289,9 @@ def main(argv=None):
             row, _, opened = run_demo(args.fault, run_date, github, store)
             summary(f"Live demo: {args.fault}", row, opened)
         else:
-            row, _, opened = run_daily(run_date, github, store, owner)
-            summary(f"Daily run for {run_date}", row, opened)
+            for day in [run_date] if args.date else days_to_check(store, run_date):
+                row, _, opened = run_daily(day, github, store, owner)
+                summary(f"Daily run for {day}", row, opened)
     finally:
         store.save()       # if a step fails halfway, remember the issues that were already opened
 

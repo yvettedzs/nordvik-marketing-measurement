@@ -67,7 +67,7 @@ python -m pytest tests/test_monitor.py
 
 **On GitHub** (`.github/workflows/tracking-monitor.yml`): every day at 06:17 Budapest time, or by hand under **Actions > Tracking monitor > Run workflow**. Choose `daily`, or a fault for a live demo. Demo issues carry the label `demo` and stay out of the score.
 
-The log is saved on the `monitor-log` branch: `run_log.csv` (one row per day), `scored_faults.csv`, `demo_log.csv` and `state.json`.
+The log is saved on the `monitor-log` branch: `run_log.csv` (one row per day, with the time it was first checked), `scored_faults.csv`, `demo_log.csv` and `state.json`.
 
 ## Limits
 
@@ -78,7 +78,7 @@ The log is saved on the `monitor-log` branch: `run_log.csv` (one row per day), `
 - An outage found by the 7-day check is marked for the whole 7 days, which can include healthy days.
 - If an old issue stays open, a new fault on the same market and event is added to it as a comment.
 - The answers can be worked out from the public code. They are hidden from the checks, not from people.
-- GitHub can delay or skip a scheduled run, and a skipped day is not checked later. In a public repository GitHub also switches schedules off after 60 days without activity.
+- GitHub can start a scheduled run hours late, or skip it. The next run catches up on up to 7 days; longer gaps stay unchecked. In a public repository GitHub also switches schedules off after 60 days without activity.
 
 ## Credit
 
