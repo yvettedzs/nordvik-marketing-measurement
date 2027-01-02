@@ -1,2 +1,2 @@
 judged_on,fault_id,kind,market,event,start,end,severity,result
-2026-12-31,F20261231,duplicate,SE,purchase,2026-12-31,2026-12-31,0.13,missed
+2026-12-31,F20261231,duplicate,SE,purchase,2026-12-31,2026-12-31,0.13,caught

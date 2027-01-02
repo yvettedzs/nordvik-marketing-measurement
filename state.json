@@ -57,6 +57,14 @@
  ],
  "detections": [
   {
+   "date": "2026-12-31",
+   "fingerprint": "duplicate:purchase:SE",
+   "family": "duplicate",
+   "market": "SE",
+   "event": "purchase",
+   "utm": null
+  },
+  {
    "date": "2027-01-01",
    "fingerprint": "volume:add_to_cart:AT",
    "family": "volume",
